@@ -1,9 +1,12 @@
 package gal.compostela.busstela
 
 import android.content.Context
-import gal.compostela.busstela.route.Gtfs
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import gal.compostela.busstela.route.Network
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -14,15 +17,16 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 
 private const val API = "https://webapi005.timebus.es/api"
 private const val VEHICLES = "https://bus.stela.gal/wp-json/timebus/v1/tiempo-real/vehiculos"
-private const val GTFS = "https://buses-compostela.github.io/gtfs.zip"
 // every named road in and around Santiago, from OpenStreetMap
 private const val STREETS = "https://overpass-api.de/api/interpreter?data=" +
     "%5Bout%3Ajson%5D%5Btimeout%3A25%5D%3Bway%5Bhighway%5D%5Bname%5D%2842.80%2C-8.66%2C42.97%2C-8.42%29%3Bout%20tags%20center%3B"
 private const val COMPANY = "0001"
+private const val SPACING = 1_500L // the service refuses requests that come much faster
 private const val DAY = 24 * 60 * 60 * 1000L
 
 /** A result, and whether it came from saved data because the network failed. */
@@ -39,7 +43,13 @@ class Repository(context: Context) {
 
     private val networkLock = Mutex()
     private var network: Network? = null
-    private var networkAt = 0L
+    private var networkDates = emptyList<LocalDate>()
+
+    init {
+        // timetables of past days, and the file an earlier version downloaded
+        dir.listFiles()?.filter { it.name == "gtfs.zip" || System.currentTimeMillis() - it.lastModified() > 8 * DAY }
+            ?.filter { it.name != "streets" }?.forEach { it.delete() }
+    }
 
     var favourites: Set<String>
         get() = prefs.getStringSet("favourites", emptySet())!!.toSet()
@@ -103,36 +113,79 @@ class Repository(context: Context) {
             }
         }
 
-    /**
-     * The timetable for route planning: the community GTFS feed (https://buses-compostela.github.io), because the STELA
-     * service would need hundreds of requests to give the time of every bus at every stop.
-     */
-    suspend fun network(): Network = networkLock.withLock {
-        network?.takeIf { System.currentTimeMillis() - networkAt < DAY } ?: withContext(Dispatchers.IO) {
-            val file = File(dir, "gtfs.zip")
-            if (!file.exists() || System.currentTimeMillis() - file.lastModified() >= DAY) {
-                val part = File(dir, "gtfs.part")
-                try {
-                    val c = URL(GTFS).openConnection() as HttpURLConnection
-                    c.connectTimeout = 10_000
-                    c.readTimeout = 30_000
-                    try {
-                        if (c.responseCode != 200) throw HttpError(c.responseCode)
-                        c.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
-                    } finally {
-                        c.disconnect()
-                    }
-                    // only replace the saved copy with one that can be read
-                    part.inputStream().use { check(Gtfs.read(it).trips.isNotEmpty()) }
-                    part.renameTo(file)
-                } catch (e: Exception) {
-                    if (!file.exists()) throw e
-                } finally {
-                    part.delete()
-                }
+    /** How much of the route planning timetable has been downloaded, while it is being downloaded. */
+    var downloading by mutableStateOf<Float?>(null)
+        private set
+
+    private val pace = Mutex()
+    private var pacedAt = 0L
+
+    /** For requests made in bulk: spaced out, and retried after a wait when the service says there were too many. */
+    private suspend fun paced(request: suspend () -> String): String = pace.withLock {
+        var attempt = 0
+        while (true) {
+            delay((pacedAt + SPACING - System.currentTimeMillis()).coerceAtLeast(0))
+            try {
+                return@withLock request().also { pacedAt = System.currentTimeMillis() }
+            } catch (e: HttpError) {
+                if (e.code != 429 || ++attempt > 3) throw e
+                delay(30_000)
             }
-            file.inputStream().use { Gtfs.read(it) }
-        }.also { network = it; networkAt = System.currentTimeMillis() }
+        }
+        @Suppress("UNREACHABLE_CODE") error("unreachable")
+    }
+
+    private suspend fun directions(line: String, date: LocalDate) =
+        saved("timetable-$line-$date", DAY, Parse::timetable) {
+            paced { api("v3/ventas/horarios/linea", JSONObject().put("CodigoLinea", line).put("Fecha", date.toString())) }
+        }.value
+
+    /** Stops and road of a direction. They rarely change, so one departure's are kept for a week. */
+    private suspend fun path(direction: Direction, date: LocalDate) =
+        saved("path-${direction.code}", 7 * DAY, { Parse.itinerary(it).also { points -> check(points.isNotEmpty()) } }) {
+            val service = direction.departures.first().service
+            paced { api("Buskbus/ItinerarioServicioDetalle?codigoEmpresa=$COMPANY&IdModeloServicioDetalle=$service&fecha=$date") }
+        }.value
+
+    /** One direction of a line with today's departures, for following a bus. */
+    suspend fun direction(line: String, code: String): Network? {
+        val date = today()
+        val details = lines().value.find { it.code == line } ?: return null
+        val direction = directions(line, date).find { it.code == code } ?: return null
+        val data = LineDirection(details, code, direction.name, path(direction, date), mapOf(date to direction.departures.map { it.time }))
+        return withContext(Dispatchers.Default) { buildNetwork(stops().value, listOf(data)) }
+    }
+
+    /** The timetable for route planning, put together from every line's departures and one path per direction. */
+    suspend fun network(): Network = networkLock.withLock {
+        val now = LocalDateTime.now(ZoneId.of("Europe/Madrid"))
+        // in the small hours, yesterday's last buses may still be running
+        val dates = if (now.hour < 2) listOf(now.toLocalDate().minusDays(1), now.toLocalDate()) else listOf(now.toLocalDate())
+        network?.takeIf { networkDates == dates }?.let { return@withLock it }
+        try {
+            downloading = 0f
+            val lines = lines().value
+            val timetables = dates.flatMap { date -> lines.map { date to it } }
+                .mapIndexed { i, (date, line) ->
+                    Triple(date, line, directions(line.code, date)).also { downloading = 0.25f * (i + 1) / (lines.size * dates.size) }
+                }
+            val grouped = timetables.flatMap { (date, line, found) -> found.map { Triple(date, line, it) } }
+                .groupBy { it.third.code }.values.toList()
+            val data = grouped.mapIndexed { i, days ->
+                val (date, line, direction) = days.last()
+                val starts = days.associate { (day, _, d) -> day to d.departures.map { it.time } }
+                LineDirection(line, direction.code, direction.name, path(direction, date), starts)
+                    .also { downloading = 0.25f + 0.75f * (i + 1) / grouped.size }
+            }
+            val all = stops().value
+            withContext(Dispatchers.Default) { buildNetwork(all, data) }.also {
+                check(it.trips.isNotEmpty())
+                network = it
+                networkDates = dates
+            }
+        } finally {
+            downloading = null
+        }
     }
 
     suspend fun streets() = saved("streets", 30 * DAY, { streets(Parse.streetPieces(it)).also { found -> check(found.isNotEmpty()) } }) {

@@ -64,6 +64,38 @@ private fun hereIcon(resources: Resources, color: Int): Drawable {
     return BitmapDrawable(resources, bitmap)
 }
 
+/** A map pin; anchor it at the bottom centre, where its tip is. */
+private fun pin(resources: Resources, fill: Int): Drawable {
+    val density = resources.displayMetrics.density
+    val width = (32 * density).toInt()
+    val height = (44 * density).toInt()
+    val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val edge = 2 * density
+    val r = width / 2f - edge
+    val cx = width / 2f
+    val cy = r + edge
+    // a round head narrowing to a point
+    val shape = android.graphics.Path().apply {
+        moveTo(cx, height - edge)
+        cubicTo(cx - r * 0.2f, height - r, cx - r, cy + r * 0.85f, cx - r, cy)
+        arcTo(cx - r, cy - r, cx + r, cy + r, 180f, 180f, false)
+        cubicTo(cx + r, cy + r * 0.85f, cx + r * 0.2f, height - r, cx, height - edge)
+        close()
+    }
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = edge * 2
+    paint.color = Color.WHITE
+    canvas.drawPath(shape, paint)
+    paint.style = Paint.Style.FILL
+    paint.color = fill
+    canvas.drawPath(shape, paint)
+    paint.color = Color.WHITE
+    canvas.drawCircle(cx, cy, r * 0.38f, paint)
+    return BitmapDrawable(resources, bitmap)
+}
+
 private fun dot(resources: Resources, fill: Int, label: String, size: Int, text: Int = Color.WHITE): Drawable {
     val px = (size * resources.displayMetrics.density).toInt()
     val bitmap = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
@@ -158,18 +190,18 @@ fun ColumnScope.BusMap(
                         setOnMarkerClickListener { _, _ -> open(stop); true }
                     })
                 }
-                journey?.let { drawJourney(this, it, colors.onSurfaceVariant.toArgb(), colors.error.toArgb()) }
+                journey?.let { drawJourney(this, it, colors.onSurfaceVariant.toArgb(), PIN_RED) }
                 overlays.add(buses)
                 overlays.add(Marker(this).apply {
                     id = HERE
-                    this.icon = hereIcon(resources, colors.tertiary.toArgb())
+                    this.icon = hereIcon(resources, HERE_BLUE)
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                     setInfoWindow(null)
                     isEnabled = false
                 })
                 overlays.add(Marker(this).apply {
                     id = TARGET
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                     setInfoWindow(null)
                     isEnabled = false
                 })
@@ -196,7 +228,7 @@ fun ColumnScope.BusMap(
             }
             map.overlays.filterIsInstance<Marker>().first { it.id == TARGET }.let { marker ->
                 target?.let { marker.position = GeoPoint(it.lat, it.lon) }
-                marker.icon = dot(map.resources, colors.error.toArgb(), "", 26)
+                marker.icon = pin(map.resources, PIN_RED)
                 marker.isEnabled = target != null
             }
             map.invalidate()
@@ -251,12 +283,18 @@ private fun drawJourney(map: MapView, journey: Journey, walkColor: Int, endColor
         map.overlays.add(mark(leg.to, walkColor, 16))
     }
     map.overlays.add(mark(journey.legs.first().from, walkColor, 22))
-    map.overlays.add(mark(journey.legs.last().to, endColor, 26))
+    map.overlays.add(mark(journey.legs.last().to, endColor, 26).apply {
+        icon = pin(map.resources, endColor)
+        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+    })
     val box = BoundingBox.fromGeoPoints(journey.legs.flatMap { it.path }.map(::point))
     map.addOnFirstLayoutListener { _, _, _, _, _ -> map.zoomToBoundingBox(box.increaseByScale(1.3f), false) }
 }
 
 private fun parse(hex: String, fallback: Int) = runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
 
+// the colours map users know: blue for where you are, a red pin for where you are going
+private const val HERE_BLUE = 0xFF1A73E8.toInt()
+private const val PIN_RED = 0xFFD93025.toInt()
 private const val HERE = "here"
 private const val TARGET = "target"

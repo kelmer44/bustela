@@ -73,7 +73,7 @@ suspend fun currentLocation(context: Context, name: String): Place? {
 }
 
 @Composable
-fun RouteScreen(planner: RoutePlanner, state: RouteState, show: (Journey) -> Unit, pick: (isFrom: Boolean) -> Unit) {
+fun RouteScreen(planner: RoutePlanner, downloading: Float?, state: RouteState, show: (Journey) -> Unit, pick: (isFrom: Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
@@ -131,9 +131,15 @@ fun RouteScreen(planner: RoutePlanner, state: RouteState, show: (Journey) -> Uni
                 } else search()
             }, Modifier.fillMaxWidth(), enabled = state.to != null && !busy) { Text(stringResource(R.string.find_routes)) }
         }
+        holidayPeriod(today())?.let { period -> item { HolidayNotice(period) } }
         val failure = problem
         when {
-            busy -> item { Message(stringResource(R.string.loading)) }
+            busy -> item {
+                if (downloading == null) Message(stringResource(R.string.loading)) else Column {
+                    Message(stringResource(R.string.downloading, (downloading * 100).toInt()))
+                    LinearProgressIndicator({ downloading }, Modifier.fillMaxWidth())
+                }
+            }
             failure != null -> item { Message(stringResource(failure)) }
             journeys != null -> {
                 if (journeys.isEmpty()) item { Message(stringResource(R.string.no_route)) }

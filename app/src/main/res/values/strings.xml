@@ -50,4 +50,9 @@
     <string name="stop">Stop</string>
     <string name="bus">Bus</string>
     <string name="see_stop">See stop</string>
+    <string name="notice_christmas">Christmas period: times shown here may be wrong, especially on 24, 25 and 31 December and 1 January.</string>
+    <string name="notice_easter">Easter period: times shown here may be wrong on holidays.</string>
+    <string name="notice_holiday">Public holiday today or tomorrow: times shown here may be wrong on the holiday.</string>
+    <string name="official_times">See STELA\'s timetables</string>
+    <string name="downloading">Downloading timetables… %1$d%%</string>
 </resources>

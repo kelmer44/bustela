@@ -12,7 +12,7 @@ data class Vehicle(
     val direction: String = "", val heading: Int = 0, val speed: Int = 0,
 )
 data class Departure(val service: Int, val time: String)
-data class Direction(val name: String, val departures: List<Departure>)
+data class Direction(val name: String, val departures: List<Departure>, val code: String = "")
 data class Point(val lat: Double, val lon: Double, val stop: String?, val stopName: String, val time: String)
 
 private fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
@@ -55,7 +55,7 @@ object Parse {
                 .map { Departure(it.getInt("idModeloServicioDetalle"), it.getString("horaInicio")) }
                 // the service sometimes lists the same departure twice
                 .distinctBy { it.time }
-                .sortedBy { it.time })
+                .sortedBy { it.time }, d.optString("codigoTrayecto"))
         }.filter { it.departures.isNotEmpty() }
     }
 

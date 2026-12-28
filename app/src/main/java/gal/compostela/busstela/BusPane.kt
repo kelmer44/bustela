@@ -23,9 +23,9 @@ private const val SHOWN = 4
 @Composable
 fun BusPane(repository: Repository, bus: Vehicle, open: (stopCode: String) -> Unit, close: () -> Unit) {
     // null while loading; a failure leaves the pane saying the stops are unavailable
-    var result by remember(bus.line, bus.direction) { mutableStateOf<Result<gal.compostela.busstela.route.Network>?>(null) }
+    var result by remember(bus.line, bus.direction) { mutableStateOf<Result<gal.compostela.busstela.route.Network?>?>(null) }
     LaunchedEffect(bus.line, bus.direction) {
-        result = try { Result.success(repository.network()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        result = try { Result.success(repository.direction(bus.line, bus.direction)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
     }
     val network = result?.getOrNull()
     val progress = remember(network, bus) { network?.let { progress(it, bus) } }

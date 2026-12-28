@@ -49,4 +49,9 @@
     <string name="stop">Parada</string>
     <string name="bus">Bus</string>
     <string name="see_stop">Ver parada</string>
+    <string name="notice_christmas">Nadal: os horarios poden ser incorrectos, sobre todo os días 24, 25 e 31 de decembro e 1 de xaneiro.</string>
+    <string name="notice_easter">Semana Santa: os horarios poden ser incorrectos nos festivos.</string>
+    <string name="notice_holiday">Festivo hoxe ou mañá: os horarios poden ser incorrectos ese día.</string>
+    <string name="official_times">Ver horarios de STELA</string>
+    <string name="downloading">Descargando horarios… %1$d%%</string>
 </resources>

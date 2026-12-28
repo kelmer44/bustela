@@ -10,15 +10,18 @@ Map: © OpenStreetMap contributors.
 
 The app calls the service behind the official STELA Bus app (`webapi005.timebus.es`, guest token) and the vehicle feed of
 `bus.stela.gal`. Neither is documented and either can change without notice. Before publishing the app, ask
-mobilidade@stela.gal for the documented API.
+the council (informacion@santiagodecompostela.gal) and the operator (bonobus@stela.gal) for the documented API.
 
 How the service is called was learned from https://github.com/buses-compostela/buses-compostela.github.io (MIT).
 
 ## Route planning
 
-Done on the device (up to four buses, walking between nearby stops), from the community timetable feed
-https://buses-compostela.github.io/gtfs.zip, refreshed daily. Times are scheduled, not live, and walking is estimated
-from straight-line distance.
+Done on the device (up to four buses, walking between nearby stops), from a timetable put together out of the STELA service:
+each line's departures for the day, and one path per direction for the stops and running times. Requests are spaced 1.5 s
+apart because the service limits them, so the first download takes a couple of minutes; it starts when the app opens. Times
+are scheduled, not live, and walking is estimated from straight-line distance.
+
+The service returns normal times on special days, so the app warns around holidays.
 
 The UI only knows the `RoutePlanner` interface in `route/RoutePlanner.kt`. To use another planner, implement it and change
 the line in `MainActivity` that creates `LocalRoutePlanner`.

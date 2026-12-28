@@ -54,7 +54,13 @@ class MainActivity : ComponentActivity() {
         val repository = Repository(applicationContext)
         // the one place that chooses how routes are planned
         val planner: RoutePlanner = LocalRoutePlanner(repository::network)
-        setContent { AppTheme { App(repository, planner) } }
+        setContent {
+            // downloads the route planning timetable ahead of the first search, which reports any failure
+            LaunchedEffect(Unit) {
+                try { repository.network() } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+            }
+            AppTheme { App(repository, planner) }
+        }
     }
 }
 
@@ -142,7 +148,7 @@ private fun App(repository: Repository, planner: RoutePlanner) {
                             stack = listOf(Screen.Tab(ROUTE))
                         }
                     }
-                    else -> RouteScreen(planner, route, show = { push(Screen.OnMap(it, route.to?.name.orEmpty())) }) { isFrom ->
+                    else -> RouteScreen(planner, repository.downloading, route, show = { push(Screen.OnMap(it, route.to?.name.orEmpty())) }) { isFrom ->
                         query = ""
                         push(Screen.PickPlace(isFrom))
                     }
@@ -385,7 +391,9 @@ private fun LineDetail(repository: Repository, line: Line, open: (Departure) -> 
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Text(stringResource(R.string.today), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.holiday_note), style = MaterialTheme.typography.bodySmall)
+                    val period = holidayPeriod(today())
+                    if (period != null) HolidayNotice(period, Modifier.padding(top = 8.dp))
+                    else Text(stringResource(R.string.holiday_note), style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (directions.isEmpty()) item { Message(stringResource(R.string.no_service)) }
